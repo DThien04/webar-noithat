@@ -11,6 +11,12 @@ type ModelViewerProps = {
 
 type Status = "loading-lib" | "loading-model" | "ready" | "error";
 
+// Mobile networks (hotspot, weak wifi) drop requests often enough that a
+// single failed fetch shouldn't be the end of it — retry a couple of times
+// automatically before asking the person to tap a button.
+const MAX_AUTO_RETRIES = 2;
+const AUTO_RETRY_DELAY_MS = 1500;
+
 export default function ModelViewer({
   src,
   iosSrc,
@@ -18,8 +24,17 @@ export default function ModelViewer({
   poster,
 }: ModelViewerProps) {
   const ref = useRef<HTMLElement | null>(null);
+  // Bumping `attempt` remounts the <model-viewer> element (via `key`) and
+  // reruns both effects below, so it doubles as the retry trigger.
+  const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>("loading-lib");
   const [message, setMessage] = useState<string | null>(null);
+
+  const handleRetry = () => {
+    setStatus("loading-lib");
+    setMessage(null);
+    setAttempt((a) => a + 1);
+  };
 
   // @google/model-viewer touches browser globals (`self`) at module
   // evaluation time, which breaks Next.js SSR even in a client component.
@@ -32,7 +47,15 @@ export default function ModelViewer({
         if (!cancelled) setStatus("loading-model");
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (cancelled) return;
+        if (attempt < MAX_AUTO_RETRIES) {
+          setTimeout(() => {
+            if (!cancelled) {
+              setStatus("loading-lib");
+              setAttempt((a) => a + 1);
+            }
+          }, AUTO_RETRY_DELAY_MS);
+        } else {
           setStatus("error");
           setMessage(`Không tải được thư viện xem 3D: ${String(err)}`);
         }
@@ -40,7 +63,7 @@ export default function ModelViewer({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     const el = ref.current;
@@ -48,8 +71,15 @@ export default function ModelViewer({
 
     const handleError = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      setStatus("error");
-      setMessage(`Lỗi tải mô hình 3D: ${JSON.stringify(detail)}`);
+      if (attempt < MAX_AUTO_RETRIES) {
+        setTimeout(() => {
+          setStatus("loading-lib");
+          setAttempt((a) => a + 1);
+        }, AUTO_RETRY_DELAY_MS);
+      } else {
+        setStatus("error");
+        setMessage(`Lỗi tải mô hình 3D: ${JSON.stringify(detail)}`);
+      }
     };
     const handleLoad = () => setStatus("ready");
 
@@ -59,11 +89,12 @@ export default function ModelViewer({
       el.removeEventListener("error", handleError);
       el.removeEventListener("load", handleLoad);
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div className="relative h-full w-full">
       <model-viewer
+        key={attempt}
         ref={ref}
         src={src}
         ios-src={iosSrc}
@@ -87,7 +118,16 @@ export default function ModelViewer({
       {status !== "ready" && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-100/90 p-4 text-center text-sm backdrop-blur-sm dark:bg-zinc-900/90">
           {status === "error" ? (
-            <span className="text-red-600 dark:text-red-400">{message}</span>
+            <>
+              <span className="text-red-600 dark:text-red-400">{message}</span>
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="pointer-events-auto rounded-full bg-zinc-950 px-4 py-2 text-xs font-medium text-white transition-transform hover:scale-105 active:scale-95 dark:bg-white dark:text-zinc-950"
+              >
+                Thử lại
+              </button>
+            </>
           ) : (
             <>
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-300 border-t-indigo-500 dark:border-zinc-700 dark:border-t-indigo-400" />
