@@ -33,6 +33,18 @@ export const products: Product[] = [
     modelUrl: "/models/bed.glb",
     iosModelUrl: "/models/Bed.usdz",
   },
+  {
+    slug: "mirror-for-bedroom",
+    name: "Gương phòng ngủ",
+    modelUrl: "/models/mirror_for_bedroom.glb",
+    iosModelUrl: "/models/Mirror_for_bedroom.usdz",
+  },
+  {
+    slug: "ship-cannon",
+    name: "Súng thần công trang trí",
+    modelUrl: "/models/ship_cannon.glb",
+    iosModelUrl: "/models/Ship_cannon.usdz",
+  },
 ];
 
 export function getProductBySlug(slug: string): Product | undefined {
